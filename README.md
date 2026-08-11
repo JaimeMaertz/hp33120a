@@ -1,0 +1,64 @@
+# hp33120a
+
+A Go driver for the **HP 33120A function generator / arbitrary waveform generator**, built on top of [`github.com/JaimeMaertz/gpib`](https://github.com/JaimeMaertz/gpib) — so it inherits that package's properties: no cgo, Windows only.
+
+Command mnemonics and response formats follow the *HP 33120A Function Generator/Arbitrary Waveform Generator User's Guide* (HP part no. 33120-90005), Chapter 4 — Remote Interface Reference.
+
+## Requirements
+
+- Windows
+- [NI-488.2 driver](https://www.ni.com/en/support/downloads/drivers/download.ni-488-2.html) installed
+- An HP 33120A on the GPIB bus
+
+## Install
+
+```
+go get github.com/JaimeMaertz/hp33120a
+```
+
+## Usage
+
+```go
+fg, err := hp33120a.New("function generator", 10)
+if err != nil {
+    log.Fatal(err)
+}
+defer fg.Close()
+
+fg.SetWaveform(hp33120a.Sinusoid)
+fg.SetFrequency(1000)
+fg.SetVoltage(1)
+```
+
+See [`examples/basic`](examples/basic) for a complete program.
+
+## API
+
+`New` opens the function generator and confirms it responds to `*IDN?`.
+
+- **Output configuration** — `SetWaveform`/`GetWaveform`, `SetFrequency`/`GetFrequency`, `SetDutyCycle`/`GetDutyCycle` (square wave only), `SetVoltage`/`GetVoltage`, `SetVoltageUnit`/`GetVoltageUnit` (Vpp/Vrms/dBm), `SetDCVoltageOffset`/`GetDCVoltageOffset`, `SetOutputTermination50`/`SetOutputTerminationHighZ`/`GetOutputTermination`, `SetSyncOutput`/`GetSyncOutput`.
+- **Instrument state** — `SaveState`/`RecallState`/`DeleteState` (4 memory slots, 0-3).
+- **Frequency sweep** — `SetSweepState`/`GetSweepState`, `SetSweepStartFrequency`/`GetSweepStartFrequency`, `SetSweepStopFrequency`/`GetSweepStopFrequency`, `SetSweepTime`/`GetSweepTime`, `SetSweepModeLinear`/`SetSweepModeLogarithmic`/`GetSweepMode`.
+- **Triggering** (sweep and burst) — `SetTriggerSource`/`GetTriggerSource`, `SetTriggerSlope`/`GetTriggerSlope`, `Trigger` (software/bus trigger).
+- **AM modulation** — `SetAMDepth`/`GetAMDepth`, `SetAMInternalFunction`/`GetAMInternalFunction`, `SetAMInternalFrequency`/`GetAMInternalFrequency`, `SetAMSource`/`GetAMSource`, `SetAMState`/`GetAMState`.
+- **FM modulation** — `SetFMDeviation`/`GetFMDeviation`, `SetFMInternalFunction`/`GetFMInternalFunction`, `SetFMInternalFrequency`/`GetFMInternalFrequency`, `SetFMState`/`GetFMState`.
+- **Burst modulation** — `SetBurstCount`/`GetBurstCount`, `SetBurstPhase`/`GetBurstPhase`, `SetBurstInternalRate`/`GetBurstInternalRate`, `SetBurstSource`/`GetBurstSource`, `SetBurstState`/`GetBurstState`.
+- **FSK modulation** — `SetFSKFrequency`/`GetFSKFrequency`, `SetFSKInternalRate`/`GetFSKInternalRate`, `SetFSKSource`/`GetFSKSource`, `SetFSKState`/`GetFSKState`.
+- **Arbitrary waveforms** — `SetUserArbitraryWaveformToDefaultArbitraryWaveform`/`SetUserArbitraryWaveformToNamedArbitraryWaveform`/`GetUserArbitraryWaveform` select which waveform is active (call `SetWaveform(User)` afterward to actually output it); `WriteArrayToVolatileMemory`/`WriteArrayToVolatileMemoryDAC` download waveform data; `WriteArrayToNonVolatileMemory` copies it to one of 4 non-volatile slots; `GetDataCat`/`GetNonVolatileDataCat`/`GetNonVolatileDataFree` list what's stored; `GetArbitraryWaveformAverage`/`GetArbitraryWaveformCrestFactor`/`GetArbitraryWaveformPoints`/`GetArbitraryWaveformPeakToPeak` query a waveform's data (pass `""` for the currently active one); `DeleteNamedArbitraryWaveform`/`DeleteAllArbitraryWaveforms` remove stored waveforms.
+- `GetID` sends `*IDN?`. `GetError` sends `SYSTem:ERRor?` to read the oldest queued error.
+
+Only one modulation mode (AM/FM/burst/FSK/sweep) can be active at a time — enabling one disables whichever was active before.
+
+## Known limitations
+
+- **Not safe for concurrent use** — same as the underlying `gpib.Device`.
+- **Not hardware-verified.** Every command was cross-checked against the User's Guide's command tables, but this driver hasn't itself been exercised against a real 33120A.
+- **`SetWaveform`/`GetWaveform` previously sent bare `FUNC`/`FUNC?`** instead of `FUNC:SHAP`/`FUNC:SHAP?`. `FUNCtion` has no standalone leaf command in the manual's command tree — every worked example uses the full `FUNC:SHAP` path. The old form would very likely have raised an "undefined header" error on real hardware, meaning the output function could never be selected at all. Fixed.
+- **`SetDCVoltageOffset` previously clamped negative values to 0**, even though the manual explicitly allows a positive or negative offset (±5 Vdc into 50Ω). Fixed to clamp to ±5V instead.
+- **`WriteArrayToVolatileMemory`'s range-check error formatted a `float64` with `%d`**, producing a garbled value in the error message (e.g. `%!d(float64=1.5)`) instead of the actual out-of-range number. Fixed to `%g`.
+- **Numeric clamps are conservative, not per-function.** `SetFrequency`/`SetSweepStartFrequency`/`SetSweepStopFrequency`/`SetFSKFrequency` all clamp to the sine/square ceiling (100 Hz-15 MHz) regardless of the active waveform — triangle, ramp, and arbitrary waveforms have lower per-function maximums the instrument will further adjust to (with a `-221` "Settings conflict" error reported to the error queue, not a hard failure). Similarly, amplitude/offset clamps assume a 50Ω load; high-impedance termination allows roughly double.
+- **`SetBurstCount` doesn't expose the `INFinity` burst count** — use `Write("BM:NCYC INF")` directly if you need continuous burst output.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
