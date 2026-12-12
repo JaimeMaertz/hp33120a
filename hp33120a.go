@@ -171,12 +171,13 @@ func (fg *Device) GetWaveform() (Waveform, error) {
 }
 
 // SetFrequency sends FREQuency to set the output frequency, in Hz. Clamped
-// to 100 Hz-15 MHz — the widest range valid for any function; triangle,
+// to 100 µHz-15 MHz — the widest range valid for any function; triangle,
 // ramp, and arbitrary waveforms have lower per-function ceilings the
-// instrument will further clamp to (page 146).
+// instrument will further clamp to (page 146; the range table is on
+// page 58).
 func (fg *Device) SetFrequency(f float64) error {
-	if f < 100 {
-		f = 100
+	if f < 100e-6 {
+		f = 100e-6
 	}
 	if f > 15_000_000 {
 		f = 15_000_000
@@ -211,16 +212,13 @@ func (fg *Device) GetDutyCycle() (float64, error) {
 }
 
 // SetVoltage sends VOLTage to set the output amplitude for the currently
-// active function, in the units selected by SetVoltageUnit. Clamped to
-// 0-10 Vpp — the range for a 50Ω load; high-impedance termination allows up
-// to double that (page 148).
+// active function, in the units selected by SetVoltageUnit (Vpp, Vrms or
+// dBm). It is not clamped here: the legal range depends on the unit (dBm
+// values are negative below 0.632 Vpp), the termination (into 50 Ω,
+// 50 mVpp-10 Vpp for sine; open circuit 100 mVpp-20 Vpp, page 59) and the
+// offset. An out-of-range value is adjusted by the instrument, which logs
+// the error to its queue; read it with GetError (page 148).
 func (fg *Device) SetVoltage(f float64) error {
-	if f < 0 {
-		f = 0
-	}
-	if f > 10 {
-		f = 10
-	}
 	return fg.Write(fmt.Sprintf("VOLT %f", f))
 }
 
@@ -251,15 +249,16 @@ func (fg *Device) GetVoltageUnit() (VoltageUnit, error) {
 }
 
 // SetDCVoltageOffset sends VOLTage:OFFSet to set the dc offset voltage for
-// the currently active function, in volts. Clamped to ±5 Vdc — the range
-// for a 50Ω load; high-impedance termination allows up to ±10 Vdc
-// (page 149).
+// the currently active function, in volts. Clamped to ±10 Vdc, the widest
+// legal range (open circuit); into 50 Ω the limit is ±5 Vdc, and the
+// instrument adjusts a value that doesn't fit the termination or the
+// amplitude and logs the error to its queue (page 149).
 func (fg *Device) SetDCVoltageOffset(f float64) error {
-	if f < -5 {
-		f = -5
+	if f < -10 {
+		f = -10
 	}
-	if f > 5 {
-		f = 5
+	if f > 10 {
+		f = 10
 	}
 	return fg.Write(fmt.Sprintf("VOLT:OFFS %f", f))
 }
@@ -347,10 +346,10 @@ func (fg *Device) GetSweepState() (bool, error) {
 }
 
 // SetSweepStartFrequency sends FREQuency:STARt, in Hz. Clamped to
-// 100 Hz-15 MHz — see SetFrequency (page 171).
+// 10 mHz-15 MHz, the manual's start/stop range (page 171).
 func (fg *Device) SetSweepStartFrequency(f float64) error {
-	if f < 100 {
-		f = 100
+	if f < 10e-3 {
+		f = 10e-3
 	}
 	if f > 15_000_000 {
 		f = 15_000_000
@@ -365,10 +364,10 @@ func (fg *Device) GetSweepStartFrequency() (float64, error) {
 }
 
 // SetSweepStopFrequency sends FREQuency:STOP, in Hz. Clamped to
-// 100 Hz-15 MHz — see SetFrequency (page 171).
+// 10 mHz-15 MHz — see SetSweepStartFrequency (page 171).
 func (fg *Device) SetSweepStopFrequency(f float64) error {
-	if f < 100 {
-		f = 100
+	if f < 10e-3 {
+		f = 10e-3
 	}
 	if f > 15_000_000 {
 		f = 15_000_000
@@ -717,10 +716,11 @@ func (fg *Device) GetBurstState() (bool, error) {
 // --- Frequency-Shift Keying (FSK) Modulation (pages 168-169) ---
 
 // SetFSKFrequency sends FSKey:FREQuency to set the "hop" frequency, in Hz.
-// Clamped to 100 Hz-15 MHz — see SetFrequency (page 168).
+// Clamped to 10 mHz-15 MHz, the manual's hop-frequency range (page 168;
+// the range itself is stated in Chapter 3's FSK section).
 func (fg *Device) SetFSKFrequency(f float64) error {
-	if f < 100 {
-		f = 100
+	if f < 10e-3 {
+		f = 10e-3
 	}
 	if f > 15_000_000 {
 		f = 15_000_000
