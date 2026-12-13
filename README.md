@@ -52,7 +52,7 @@ Only one modulation mode (AM/FM/burst/FSK/sweep) can be active at a time — ena
 ## Known limitations
 
 - **Not safe for concurrent use** — same as the underlying `gpib.Device`.
-- **Not hardware-verified.** Every command was cross-checked against the User's Guide's command tables, but this driver hasn't itself been exercised against a real 33120A.
+- **Lightly tested on hardware.** Earlier versions were used and tested lightly with a real 33120A, and every command was cross-checked against the User's Guide's command tables. The v0.1.1 clamp changes and most of the ~90 methods haven't yet been run on an instrument. More bench testing is planned.
 - **`SetWaveform`/`GetWaveform` previously sent bare `FUNC`/`FUNC?`** instead of `FUNC:SHAP`/`FUNC:SHAP?`. `FUNCtion` has no standalone leaf command in the manual's command tree — every worked example uses the full `FUNC:SHAP` path. The old form would very likely have raised an "undefined header" error on real hardware, meaning the output function could never be selected at all. Fixed.
 - **`SetDCVoltageOffset` previously clamped negative values to 0**, even though the manual explicitly allows a positive or negative offset. Since v0.1.1 it clamps to ±10 Vdc, the open-circuit limit (±5 Vdc into 50Ω, which the instrument enforces itself).
 - **Frequency floors were 100 Hz before v0.1.1.** `SetFrequency` clamped anything below 100 Hz up to 100 Hz (the manual's floor is 100 µHz), and the sweep start/stop and FSK hop frequencies did the same (their floor is 10 mHz). Low-frequency requests silently came out at 100 Hz. Fixed.
