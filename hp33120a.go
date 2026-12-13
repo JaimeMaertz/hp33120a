@@ -250,9 +250,11 @@ func (fg *Device) GetVoltageUnit() (VoltageUnit, error) {
 
 // SetDCVoltageOffset sends VOLTage:OFFSet to set the dc offset voltage for
 // the currently active function, in volts. Clamped to ±10 Vdc, the widest
-// legal range (open circuit); into 50 Ω the limit is ±5 Vdc, and the
-// instrument adjusts a value that doesn't fit the termination or the
-// amplitude and logs the error to its queue (page 149).
+// legal range (open circuit); into 50 Ω the limit is ±5 Vdc (page 149).
+// The offset must also satisfy |Voffset| + Vpp/2 ≤ Vmax and
+// |Voffset| ≤ 2 × Vpp: at 1 Vpp the offset can't exceed 2 V. The
+// instrument adjusts a value that breaks either rule and logs -221 to its
+// error queue, so set the amplitude first.
 func (fg *Device) SetDCVoltageOffset(f float64) error {
 	if f < -10 {
 		f = -10
