@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/JaimeMaertz/gpib"
 )
@@ -855,9 +856,11 @@ func (fg *Device) GetArbitraryWaveformPoints(name string) (int, error) {
 }
 
 // GetArbitraryWaveformPeakToPeak sends DATA:ATTRibute:PTPeak? and returns
-// the peak-to-peak value of the named waveform's data points, between 0
-// and 1.0. name may be empty to query the currently active waveform
-// (page 181).
+// the peak-to-peak value of the named waveform's data points as a fraction
+// of the DAC's full range, between 0 and 1.0: data spanning -1 to +1 reads
+// 1.0, so it is half the data's own peak-to-peak (checked on the
+// instrument, 2026-12-14: data from -0.965 to +0.965 read 0.9648). name
+// may be empty to query the currently active waveform (page 181).
 func (fg *Device) GetArbitraryWaveformPeakToPeak(name string) (float64, error) {
 	return fg.queryFloat(withOptionalArg("DATA:ATTR:PTP?", name))
 }
@@ -894,36 +897,41 @@ func (fg *Device) WriteArrayToVolatileMemoryDAC(data []int) error {
 
 // WriteArrayToVolatileMemory sends DATA VOLATILE to download
 // floating-point values (-1 to +1) into volatile memory, between 8 and
-// 16,000 points (page 178).
+// 16,000 points (page 178). Values go with 4 decimals: the 33120A maps
+// ±1 onto its 12-bit DAC's ±2047, so 0.0001 is a tenth of a DAC step.
+// (Up to v0.1.1 they went with 3, about 2 DAC steps, costing ~1 bit.)
+// For exact DAC codes, use WriteArrayToVolatileMemoryDAC.
 func (fg *Device) WriteArrayToVolatileMemory(data []float64) error {
-	command := "DATA VOLATILE, "
-	if len(data) < 8 {
-		return fmt.Errorf("data array must have at least 8 elements")
-	}
-	if len(data) > 16000 {
-		return fmt.Errorf("data array must have at most 16000 elements")
-	}
-
-	roundedData := make([]float64, len(data))
-
-	for i, v := range data {
-		if v > 1 || v < -1 {
-			return fmt.Errorf("data array element at index %d is out of range: %g", i, v)
-		} else {
-			if i > 0 && i < len(data) {
-				command += ", "
-			}
-			roundedData[i] = math.Round(v*1000) / 1000
-			command += fmt.Sprintf("%.3f", roundedData[i])
-		}
-
-	}
-	err := fg.Write(command)
+	command, err := volatileDataCommand(data)
 	if err != nil {
 		return err
 	}
-	return nil
+	return fg.Write(command)
+}
 
+// arbDecimals is how many decimals DATA VOLATILE values carry.
+const arbDecimals = 4
+
+// volatileDataCommand builds the DATA VOLATILE command for data.
+func volatileDataCommand(data []float64) (string, error) {
+	if len(data) < 8 {
+		return "", fmt.Errorf("data array must have at least 8 elements")
+	}
+	if len(data) > 16000 {
+		return "", fmt.Errorf("data array must have at most 16000 elements")
+	}
+	var b strings.Builder
+	b.WriteString("DATA VOLATILE, ")
+	for i, v := range data {
+		if v > 1 || v < -1 || math.IsNaN(v) {
+			return "", fmt.Errorf("data array element at index %d is out of range: %g", i, v)
+		}
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(strconv.FormatFloat(v, 'f', arbDecimals, 64))
+	}
+	return b.String(), nil
 }
 
 // WriteArrayToNonVolatileMemory sends DATA:COPY to copy the waveform
